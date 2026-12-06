@@ -1,0 +1,8 @@
+﻿  dllmain.cpp
+  Master.cpp
+  Master.h
+  ModbusApi.cpp
+  Создание кода...
+x64\Debug\Master.obj : warning LNK4042: объект указан более одного раза; лишние не учитываются
+     Создается библиотека C:\Users\THUNDEROBOT\source\repos\RealTimeDBMS\x64\Debug\ModbusDll.lib и объект C:\Users\THUNDEROBOT\source\repos\RealTimeDBMS\x64\Debug\ModbusDll.exp
+  ModbusDll.vcxproj -> C:\Users\THUNDEROBOT\source\repos\RealTimeDBMS\x64\Debug\ModbusDll.dll
