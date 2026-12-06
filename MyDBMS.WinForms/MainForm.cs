@@ -37,6 +37,7 @@ internal sealed class MainForm : Form
     private ToolStripMenuItem _snapshotMenuItem = null!;
     private ToolStripMenuItem _showSnapshotMenuItem = null!;
     private ToolStripMenuItem _edfMenuItem = null!;
+    private ToolStripMenuItem _realtimeMonitorMenuItem = null!;
     private SplitContainer _workspaceSplit = null!;
 
     private NativeDatabase? _database;
@@ -162,16 +163,17 @@ internal sealed class MainForm : Form
         transactions.DropDownItems.Add(_commitMenuItem);
         transactions.DropDownItems.Add(_rollbackMenuItem);
 
-        var tools = new ToolStripMenuItem("Инструменты");
-        _indexMenuItem = MenuItem("Менеджер индексов…", ManageIndexes);
-        _snapshotMenuItem = MenuItem("Создать снимок MVCC", CaptureSnapshot);
-        _showSnapshotMenuItem = MenuItem("Показать снимок MVCC", ShowSnapshot);
-        _edfMenuItem = MenuItem("Планировщик EDF…", OpenEdfScheduler);
-        tools.DropDownItems.Add(_indexMenuItem);
+        var tools = new ToolStripMenuItem("Диагностика и настройка");
+        _indexMenuItem = MenuItem("Сравнение индексов…", ManageIndexes);
+        _snapshotMenuItem = MenuItem("MVCC — состояние версий…", CaptureSnapshot);
+        _showSnapshotMenuItem = MenuItem("MVCC — проверить snapshot…", ShowSnapshot);
+        _edfMenuItem = MenuItem("EDF — диагностика очереди…", OpenEdfScheduler);
+        _realtimeMonitorMenuItem = MenuItem("Центр данных реального времени…", OpenRealtimeMonitor);
+        tools.DropDownItems.Add(_realtimeMonitorMenuItem);
         tools.DropDownItems.Add(new ToolStripSeparator());
+        tools.DropDownItems.Add(_indexMenuItem);
         tools.DropDownItems.Add(_snapshotMenuItem);
         tools.DropDownItems.Add(_showSnapshotMenuItem);
-        tools.DropDownItems.Add(new ToolStripSeparator());
         tools.DropDownItems.Add(_edfMenuItem);
 
         var help = new ToolStripMenuItem("Справка");
@@ -621,7 +623,7 @@ internal sealed class MainForm : Form
 
     private void AddRecord()
     {
-        if (_database is null || _currentSchema is null) return;
+        if (_database is null || _currentSchema is null || IsAutomaticallyManagedTable(_currentSchema.Name)) return;
         using var dialog = new RecordEditorDialog(_currentSchema);
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
         RunOperation("Добавление записи", () =>
@@ -637,7 +639,7 @@ internal sealed class MainForm : Form
 
     private void EditSelectedRecord()
     {
-        if (_database is null || _currentSchema is null || _grid.CurrentRow?.Tag is not DbRowDto row) return;
+        if (_database is null || _currentSchema is null || IsAutomaticallyManagedTable(_currentSchema.Name) || _grid.CurrentRow?.Tag is not DbRowDto row) return;
         using var dialog = new RecordEditorDialog(_currentSchema, row.ToEditableValues(_currentSchema));
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
         RunOperation("Изменение записи", () =>
@@ -653,7 +655,7 @@ internal sealed class MainForm : Form
 
     private void DeleteSelectedRecord()
     {
-        if (_database is null || _currentSchema is null || _grid.CurrentRow?.Tag is not DbRowDto row) return;
+        if (_database is null || _currentSchema is null || IsAutomaticallyManagedTable(_currentSchema.Name) || _grid.CurrentRow?.Tag is not DbRowDto row) return;
         var answer = MessageBox.Show(this,
             $"Удалить выбранную запись из таблицы '{_currentSchema.Name}'?\n\nID: {row.Id}",
             "Подтверждение удаления", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
@@ -735,7 +737,10 @@ internal sealed class MainForm : Form
             RenderGrid();
             _rowCountValue.Text = $"Строк: {_currentRows.Count:N0}";
             UpdateUiState();
-            SetStatus($"Открыта таблица '{tableName}'. Строк: {_currentRows.Count:N0}.");
+            if (IsAutomaticallyManagedTable(tableName))
+                SetStatus($"Таблица '{tableName}' заполняется автоматически модулем RT Monitor. Ручное редактирование отключено.");
+            else
+                SetStatus($"Открыта таблица '{tableName}'. Строк: {_currentRows.Count:N0}.");
         }
         catch (Exception ex)
         {
@@ -743,10 +748,22 @@ internal sealed class MainForm : Form
         }
     }
 
+    private const int MaxVisibleTableColumns = 4;
+
     private void ConfigureGridColumns(TableSchemaDto schema)
     {
         _grid.Columns.Clear();
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "__Id", HeaderText = "ID", Visible = false });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn
+        {
+            Name = "__Ordinal",
+            HeaderText = "№",
+            Visible = true,
+            SortMode = DataGridViewColumnSortMode.NotSortable,
+            MinimumWidth = 55,
+            FillWeight = 8
+        });
+
+        HashSet<string> visibleNames = GetVisibleColumnNames(schema);
         foreach (var column in schema.Columns)
         {
             _grid.Columns.Add(new DataGridViewTextBoxColumn
@@ -755,9 +772,33 @@ internal sealed class MainForm : Form
                 HeaderText = column.IsPrimaryKey ? $"{column.Name} (PK)" : column.Name,
                 ToolTipText = column.IsPrimaryKey ? $"{column.Name} — первичный ключ" : column.Name,
                 SortMode = DataGridViewColumnSortMode.NotSortable,
-                MinimumWidth = 80
+                MinimumWidth = 80,
+                Visible = visibleNames.Contains(column.Name)
             });
         }
+
+        string hiddenHint = schema.Columns.Count > MaxVisibleTableColumns
+            ? $"Показаны {visibleNames.Count} из {schema.Columns.Count} столбцов. Все поля сохранены в БД; остальные скрыты только в представлении."
+            : $"Столбцов: {schema.Columns.Count}.";
+        _toolTip.SetToolTip(_tableNameLabel, $"{schema.Name}. {hiddenHint}");
+    }
+
+    private static HashSet<string> GetVisibleColumnNames(TableSchemaDto schema)
+    {
+        // For generated RT tables, prioritize the fields that are most useful for a quick visual check.
+        string[]? preferred = schema.Name.Equals("RT_SystemMetrics", StringComparison.OrdinalIgnoreCase)
+            ? new[] { "TimestampUtc", "CpuLoadPercent", "RamUsedMb", "Quality" }
+            : schema.Name.Equals("RT_ArchiveOutbox", StringComparison.OrdinalIgnoreCase) ||
+              schema.Name.Equals("RT_SystemMetricsArchive", StringComparison.OrdinalIgnoreCase)
+                ? new[] { "BucketStartUtc", "CpuAvgPercent", "CpuMinPercent", "CpuMaxPercent" }
+                : null;
+
+        IEnumerable<string> selected = preferred is null
+            ? schema.Columns.Take(MaxVisibleTableColumns).Select(column => column.Name)
+            : preferred.Where(name => schema.Columns.Any(column =>
+                column.Name.Equals(name, StringComparison.OrdinalIgnoreCase)));
+
+        return new HashSet<string>(selected, StringComparer.OrdinalIgnoreCase);
     }
 
     private void RenderGrid()
@@ -765,17 +806,32 @@ internal sealed class MainForm : Form
         _grid.Rows.Clear();
         if (_currentSchema is null) return;
         string search = _searchBox.Text.Trim();
-        foreach (var row in _currentRows)
+        for (int rowIndex = 0; rowIndex < _currentRows.Count; rowIndex++)
         {
+            var row = _currentRows[rowIndex];
             var display = new object?[_currentSchema.Columns.Count + 1];
-            display[0] = row.Id.ToString();
+            display[0] = rowIndex + 1;
+
             for (int i = 0; i < _currentSchema.Columns.Count; i++)
             {
                 var column = _currentSchema.Columns[i];
-                display[i + 1] = row.GetDisplayValue(column);
+                object? value = row.GetDisplayValue(column);
+
+                if (column.Name.Equals("CpuLoadPercent", StringComparison.OrdinalIgnoreCase) &&
+                    value is double cpu)
+                    value = Math.Round(cpu, 0).ToString("0", System.Globalization.CultureInfo.CurrentCulture);
+                else if (column.Name.Equals("RamUsedMb", StringComparison.OrdinalIgnoreCase) &&
+                         value is double ram)
+                    value = Math.Round(ram, 0).ToString("0", System.Globalization.CultureInfo.CurrentCulture);
+
+                display[i + 1] = value;
             }
-            if (!string.IsNullOrEmpty(search) && !display.Skip(1).Any(value => Convert.ToString(value)?.Contains(search, StringComparison.CurrentCultureIgnoreCase) == true))
+
+            if (!string.IsNullOrEmpty(search) &&
+                !display.Skip(1).Any(value =>
+                    Convert.ToString(value)?.Contains(search, StringComparison.CurrentCultureIgnoreCase) == true))
                 continue;
+
             int index = _grid.Rows.Add(display);
             _grid.Rows[index].Tag = row;
         }
@@ -803,10 +859,16 @@ internal sealed class MainForm : Form
         _toolTip.SetToolTip(_fileSizeValue, $"Размер файла базы данных: {diagnostics.FileSizeText}.");
     }
 
+    private static bool IsAutomaticallyManagedTable(string tableName) =>
+        tableName.Equals("RT_SystemMetrics", StringComparison.OrdinalIgnoreCase) ||
+        tableName.Equals("RT_ArchiveOutbox", StringComparison.OrdinalIgnoreCase);
+
     private void UpdateUiState()
     {
         bool opened = _database is not null;
         bool hasTable = opened && _currentSchema is not null;
+        bool systemManagedTable = hasTable && IsAutomaticallyManagedTable(_currentSchema!.Name);
+        bool hasEditableTable = hasTable && !systemManagedTable;
         bool hasRow = hasTable && _grid.CurrentRow?.Tag is DbRowDto;
         _closeFileMenuItem.Enabled = opened;
         _refreshMenuItem.Enabled = opened;
@@ -816,9 +878,19 @@ internal sealed class MainForm : Form
         _snapshotMenuItem.Enabled = opened;
         _showSnapshotMenuItem.Enabled = hasTable && _lastSnapshotId.HasValue;
         _edfMenuItem.Enabled = opened;
+        _realtimeMonitorMenuItem.Enabled = opened;
         _databaseName.Text = opened ? Path.GetFileName(_databasePath ?? "База данных") : "Файл не выбран";
         _toolTip.SetToolTip(_databaseName, _databasePath ?? "Файл базы данных не выбран");
         _toolTip.SetToolTip(_searchBox, "Локальный поиск по уже загруженным строкам выбранной таблицы.");
+        string recordActionHint = systemManagedTable
+            ? "Эта таблица заполняется автоматически модулем RT Monitor. Ручное добавление, изменение и удаление отключены."
+            : "Добавить запись в выбранную таблицу.";
+        _toolTip.SetToolTip(_addButton, recordActionHint);
+        _toolTip.SetToolTip(_editButton, systemManagedTable ? recordActionHint : "Изменить выбранную запись.");
+        _toolTip.SetToolTip(_deleteButton, systemManagedTable ? recordActionHint : "Удалить выбранную запись.");
+        _addRecordMenuItem.ToolTipText = recordActionHint;
+        _editRecordMenuItem.ToolTipText = systemManagedTable ? recordActionHint : "Изменить выбранную запись.";
+        _deleteRecordMenuItem.ToolTipText = systemManagedTable ? recordActionHint : "Удалить выбранную запись.";
         if (opened)
         {
             _connectionBadge.Text = "База открыта";
@@ -829,13 +901,13 @@ internal sealed class MainForm : Form
                 bool writesAllowed = !tx.Failed;
                 _createTableButton.Enabled = writesAllowed;
                 _createTableMenuItem.Enabled = writesAllowed;
-                _addButton.Enabled = hasTable && writesAllowed;
-                _addRecordMenuItem.Enabled = hasTable && writesAllowed;
-                _editButton.Enabled = hasRow && writesAllowed;
-                _editRecordMenuItem.Enabled = hasRow && writesAllowed;
-                _deleteButton.Enabled = hasRow && writesAllowed;
-                _deleteRecordMenuItem.Enabled = hasRow && writesAllowed;
-                _indexMenuItem.Enabled = hasTable && writesAllowed;
+                _addButton.Enabled = hasEditableTable && writesAllowed;
+                _addRecordMenuItem.Enabled = hasEditableTable && writesAllowed;
+                _editButton.Enabled = hasRow && hasEditableTable && writesAllowed;
+                _editRecordMenuItem.Enabled = hasRow && hasEditableTable && writesAllowed;
+                _deleteButton.Enabled = hasRow && hasEditableTable && writesAllowed;
+                _deleteRecordMenuItem.Enabled = hasRow && hasEditableTable && writesAllowed;
+                _indexMenuItem.Enabled = hasTable;
                 _beginMenuItem.Enabled = !tx.Active;
                 _commitMenuItem.Enabled = tx.Active && !tx.Failed;
                 _rollbackMenuItem.Enabled = tx.Active;
@@ -851,12 +923,12 @@ internal sealed class MainForm : Form
             {
                 _createTableButton.Enabled = true;
                 _createTableMenuItem.Enabled = true;
-                _addButton.Enabled = hasTable;
-                _addRecordMenuItem.Enabled = hasTable;
-                _editButton.Enabled = hasRow;
-                _editRecordMenuItem.Enabled = hasRow;
-                _deleteButton.Enabled = hasRow;
-                _deleteRecordMenuItem.Enabled = hasRow;
+                _addButton.Enabled = hasEditableTable;
+                _addRecordMenuItem.Enabled = hasEditableTable;
+                _editButton.Enabled = hasRow && hasEditableTable;
+                _editRecordMenuItem.Enabled = hasRow && hasEditableTable;
+                _deleteButton.Enabled = hasRow && hasEditableTable;
+                _deleteRecordMenuItem.Enabled = hasRow && hasEditableTable;
                 _indexMenuItem.Enabled = hasTable;
                 _beginMenuItem.Enabled = true;
                 _commitMenuItem.Enabled = false;
@@ -884,6 +956,7 @@ internal sealed class MainForm : Form
             _snapshotMenuItem.Enabled = false;
             _showSnapshotMenuItem.Enabled = false;
             _edfMenuItem.Enabled = false;
+            _realtimeMonitorMenuItem.Enabled = false;
             _transactionLabel.Text = "TX: нет";
             _transactionLabel.ToolTipText = "База данных не открыта.";
             _transactionLabel.ForeColor = SystemColors.ControlText;
@@ -973,6 +1046,33 @@ internal sealed class MainForm : Form
         using var dialog = new EdfSchedulerDialog(_database);
         dialog.ShowDialog(this);
         RefreshDiagnostics();
+    }
+
+    private void OpenRealtimeMonitor()
+    {
+        if (_database is null || string.IsNullOrWhiteSpace(_databasePath)) return;
+
+        try
+        {
+            var transaction = _database.GetTransactionState();
+            if (transaction.Active || transaction.Failed)
+            {
+                MessageBox.Show(this,
+                    "Перед запуском RT-мониторинга завершите текущую транзакцию основной БД через COMMIT или ROLLBACK.",
+                    "MyDBMS — RT Monitor", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            using var dialog = new RealtimeMonitorForm(_database, _databasePath);
+            dialog.ShowDialog(this);
+            RefreshTables("RT_SystemMetrics");
+            RefreshDiagnostics();
+            UpdateUiState();
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
     }
 
     private void RunOperation(string name, Action operation)

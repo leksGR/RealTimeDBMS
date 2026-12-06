@@ -91,6 +91,13 @@ internal static class NativeMethods
     [DllImport(LibraryName, EntryPoint = "mdb_list_indexes", CallingConvention = CallingConvention.Cdecl)]
     internal static extern int ListIndexes(SafeDatabaseHandle database, IntPtr buffer, int capacityBytes, out int requiredBytes);
 
+    [DllImport(LibraryName, EntryPoint = "mdb_benchmark_indexes", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int BenchmarkIndexes(SafeDatabaseHandle database,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string tableName,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string columnName,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string valueJson,
+        int iterations, IntPtr buffer, int capacityBytes, out int requiredBytes);
+
     [DllImport(LibraryName, EntryPoint = "mdb_get_snapshot_id", CallingConvention = CallingConvention.Cdecl)]
     internal static extern int GetSnapshotId(SafeDatabaseHandle database, out ulong snapshotId);
 

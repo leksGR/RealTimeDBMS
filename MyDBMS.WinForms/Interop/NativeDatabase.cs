@@ -178,6 +178,29 @@ internal sealed class SchedulerStatsDto
     public double AverageLatenessMs { get; set; }
 }
 
+internal sealed class IndexBenchmarkResultDto
+{
+    public string TableName { get; set; } = string.Empty;
+    public string ColumnName { get; set; } = string.Empty;
+    public int Iterations { get; set; }
+    public int RecordCount { get; set; }
+    public int IndexedRowCount { get; set; }
+    public int DistinctKeyCount { get; set; }
+    public List<Guid> BTreeRecordIds { get; set; } = new();
+    public List<Guid> TTreeRecordIds { get; set; } = new();
+    public IndexBenchmarkTimingDto BTree { get; set; } = new();
+    public IndexBenchmarkTimingDto TTree { get; set; } = new();
+}
+
+internal sealed class IndexBenchmarkTimingDto
+{
+    public int Iterations { get; set; }
+    public double AverageNs { get; set; }
+    public long MinNs { get; set; }
+    public long MaxNs { get; set; }
+    public double FoundPerRun { get; set; }
+}
+
 internal sealed class NativeDatabase : IDisposable
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -295,6 +318,15 @@ internal sealed class NativeDatabase : IDisposable
         return JsonSerializer.Deserialize<List<DbRowDto>>(json, JsonOptions) ?? new List<DbRowDto>();
     }
 
+    public IndexBenchmarkResultDto BenchmarkIndexes(string tableName, string columnName, object value, int iterations)
+    {
+        string valueJson = JsonSerializer.Serialize(value);
+        string json = ReadOutput((IntPtr buffer, int capacity, out int required) =>
+            NativeMethods.BenchmarkIndexes(_handle, tableName, columnName, valueJson, iterations, buffer, capacity, out required));
+        return JsonSerializer.Deserialize<IndexBenchmarkResultDto>(json, JsonOptions)
+            ?? throw new InvalidOperationException("Ядро не вернуло результат сравнения индексов.");
+    }
+
     public ulong GetSnapshotId()
     {
         CheckStatus(NativeMethods.GetSnapshotId(_handle, out ulong snapshotId));
@@ -357,27 +389,44 @@ internal sealed class NativeDatabase : IDisposable
     private string ReadOutput(OutputReader reader)
     {
         EnsureNotDisposed();
+        const int bufferTooSmall = 5; // MDB_BUFFER_TOO_SMALL
         int status = reader(IntPtr.Zero, 0, out int required);
-        if (status != 5 && status != 0)
+        if (status != bufferTooSmall && status != 0)
             CheckStatus(status);
-        if (required < 1 || required > 128 * 1024 * 1024)
-            throw new InvalidDataException("Ядро вернуло некорректный размер результата.");
 
-        IntPtr pointer = Marshal.AllocHGlobal(required);
-        try
+        // RT tables can grow between a size query and the subsequent read.
+        // Retry with the newly reported size instead of surfacing code 5 as a
+        // database/index error. The benchmark API also caches its measured JSON
+        // between the two calls, so retries do not rerun the timed experiment.
+        for (int attempt = 0; attempt < 5; attempt++)
         {
-            status = reader(pointer, required, out int actualRequired);
-            CheckStatus(status);
-            if (actualRequired > required)
-                throw new InvalidDataException("Размер результата изменился во время чтения.");
-            var bytes = new byte[actualRequired - 1];
-            if (bytes.Length > 0) Marshal.Copy(pointer, bytes, 0, bytes.Length);
-            return Encoding.UTF8.GetString(bytes);
+            if (required < 1 || required > 128 * 1024 * 1024)
+                throw new InvalidDataException("Ядро вернуло некорректный размер результата.");
+
+            IntPtr pointer = Marshal.AllocHGlobal(required);
+            try
+            {
+                status = reader(pointer, required, out int actualRequired);
+                if (status == bufferTooSmall && actualRequired > required)
+                {
+                    required = actualRequired;
+                    continue;
+                }
+
+                CheckStatus(status);
+                if (actualRequired < 1 || actualRequired > required)
+                    throw new InvalidDataException("Ядро вернуло некорректный размер результата.");
+                var bytes = new byte[actualRequired - 1];
+                if (bytes.Length > 0) Marshal.Copy(pointer, bytes, 0, bytes.Length);
+                return Encoding.UTF8.GetString(bytes);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(pointer);
+            }
         }
-        finally
-        {
-            Marshal.FreeHGlobal(pointer);
-        }
+
+        throw new InvalidDataException("Таблица продолжает изменяться: не удалось получить стабильный размер результата.");
     }
 
     private void CheckStatus(int status)

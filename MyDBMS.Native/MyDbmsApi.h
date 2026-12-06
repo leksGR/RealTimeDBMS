@@ -59,6 +59,10 @@ extern "C" {
     MYDBMS_API int MDB_CALL mdb_index_lookup(MDB_HANDLE database, const char* table_name_utf8,
         const char* column_name_utf8, int index_type, const char* value_json, char* buffer, int capacity_bytes, int* required_bytes);
     MYDBMS_API int MDB_CALL mdb_list_indexes(MDB_HANDLE database, char* buffer, int capacity_bytes, int* required_bytes);
+    // Diagnostic benchmark: builds temporary B-Tree and T-Tree instances from the same table column; does not modify database indexes.
+    MYDBMS_API int MDB_CALL mdb_benchmark_indexes(MDB_HANDLE database, const char* table_name_utf8,
+        const char* column_name_utf8, const char* value_json, int iterations,
+        char* buffer, int capacity_bytes, int* required_bytes);
 
     // MVCC snapshot API. Snapshot IDs are valid for the lifetime of this open handle.
     MYDBMS_API int MDB_CALL mdb_get_snapshot_id(MDB_HANDLE database, std::uint64_t* snapshot_id);

@@ -47,8 +47,18 @@ internal sealed class SnapshotViewerDialog : Form
         grid.ColumnHeadersHeight = 42;
         grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
         grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "__Id", HeaderText = "ID", Visible = false });
-        foreach (var column in schema.Columns)
-            grid.Columns.Add(new DataGridViewTextBoxColumn { Name = column.Name, HeaderText = column.Name, ToolTipText = column.Name, MinimumWidth = 80 });
+        const int maxVisibleColumns = 5;
+        foreach (var column in schema.Columns.Select((value, index) => new { value, index }))
+        {
+            grid.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = column.value.Name,
+                HeaderText = column.value.Name,
+                ToolTipText = column.value.Name,
+                MinimumWidth = 80,
+                Visible = column.index < maxVisibleColumns
+            });
+        }
         foreach (var row in rows)
         {
             var values = new object?[schema.Columns.Count + 1];
