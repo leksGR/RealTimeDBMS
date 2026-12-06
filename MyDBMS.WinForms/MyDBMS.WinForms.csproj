@@ -18,8 +18,15 @@
     <PropertyGroup>
       <NativeDllPath>$(SolutionDir)artifacts\x64\$(Configuration)\MyDBMS.Native.dll</NativeDllPath>
     </PropertyGroup>
-    <Error Condition="!Exists('$(NativeDllPath)')"
-           Text="Не найдена MyDBMS.Native.dll. Соберите всё решение MyDBMS.sln в конфигурации x64." />
+        <Error Condition="!Exists('$(NativeDllPath)')" Text="Не найдена MyDBMS.Native.dll. Соберите всё решение MyDBMS.sln в конфигурации x64." />
     <Copy SourceFiles="$(NativeDllPath)" DestinationFolder="$(TargetDir)" />
   </Target>
+
+	<Target Name="CopyModbusDll" AfterTargets="Build">
+		<PropertyGroup>
+			<ModbusDllPath>$(SolutionDir)x64\$(Configuration)\ModbusDll.dll</ModbusDllPath>
+		</PropertyGroup>
+		<Error Condition="!Exists('$(ModbusDllPath)')" Text="Не найдена ModbusDll.dll. Соберите всё решение MyDBMS.sln в конфигурации x64." />
+		<Copy SourceFiles="$(ModbusDllPath)" DestinationFolder="$(TargetDir)" SkipUnchangedFiles="true" />
+	</Target>
 </Project>
