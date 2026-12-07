@@ -9,6 +9,7 @@ internal sealed class MainForm : Form
     private readonly DataGridView _grid = new();
     private readonly TextBox _searchBox = new();
     private readonly TextBox _logBox = new();
+    private readonly Panel _emptyDatabasePanel = new();
     private readonly Label _databaseName = new();
     private readonly Label _connectionBadge = new();
     private readonly Label _tableNameLabel = new();
@@ -406,7 +407,11 @@ internal sealed class MainForm : Form
         _grid.BorderStyle = BorderStyle.FixedSingle;
         _grid.BackgroundColor = SystemColors.Window;
         _grid.Margin = Padding.Empty;
-        layout.Controls.Add(_grid, 0, 3);
+        var tableContent = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty, BackColor = SystemColors.Window };
+        tableContent.Controls.Add(_grid);
+        BuildEmptyDatabasePanel();
+        tableContent.Controls.Add(_emptyDatabasePanel);
+        layout.Controls.Add(tableContent, 0, 3);
 
         var logPanel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 4, 0, 0), Margin = Padding.Empty };
         var logLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
@@ -432,6 +437,80 @@ internal sealed class MainForm : Form
         logPanel.Controls.Add(logLayout);
         layout.Controls.Add(logPanel, 0, 4);
         return panel;
+    }
+
+    private void BuildEmptyDatabasePanel()
+    {
+        _emptyDatabasePanel.Dock = DockStyle.Fill;
+        _emptyDatabasePanel.BackColor = SystemColors.Window;
+
+        var content = new TableLayoutPanel
+        {
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1,
+            RowCount = 3,
+            Anchor = AnchorStyles.None,
+            Padding = new Padding(12),
+            BackColor = SystemColors.Window
+        };
+        content.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        content.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        content.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        content.Controls.Add(new Label
+        {
+            Text = "В этой базе пока нет таблиц",
+            AutoSize = true,
+            Font = new Font("Segoe UI Semibold", 14F, FontStyle.Bold),
+            ForeColor = SystemColors.ControlText,
+            Anchor = AnchorStyles.None,
+            Margin = new Padding(0, 0, 0, 8)
+        }, 0, 0);
+        content.Controls.Add(new Label
+        {
+            Text = "Можно настроить опрос Modbus-устройств и сбор данных.",
+            AutoSize = true,
+            ForeColor = SystemColors.GrayText,
+            Anchor = AnchorStyles.None,
+            Margin = new Padding(0, 0, 0, 16)
+        }, 0, 1);
+
+        var collectButton = new Button
+        {
+            Text = "Собрать данные с Modbus устройств",
+            AutoSize = true,
+            Height = 36,
+            UseVisualStyleBackColor = true,
+            Padding = new Padding(12, 0, 12, 0),
+            Anchor = AnchorStyles.None,
+            Cursor = Cursors.Hand
+        };
+        collectButton.Click += (_, _) => OpenModbusCollectionSetup();
+        content.Controls.Add(collectButton, 0, 2);
+
+        var center = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 1,
+            BackColor = SystemColors.Window
+        };
+        center.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        center.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        center.Controls.Add(content, 0, 0);
+        _emptyDatabasePanel.Controls.Add(center);
+    }
+
+    private void OpenModbusCollectionSetup()
+    {
+        if (_database is null || _tableList.Items.Count > 0) return;
+        DialogResult result;
+        using (var dialog = new ModbusCollectionSetupDialog())
+            result = dialog.ShowDialog(this);
+
+        if (result != DialogResult.OK) return;
+        using var placeholder = new ModbusCollectionPlaceholderDialog();
+        placeholder.ShowDialog(this);
     }
 
     private Control BuildStatusBar()
@@ -866,6 +945,8 @@ internal sealed class MainForm : Form
     private void UpdateUiState()
     {
         bool opened = _database is not null;
+        _emptyDatabasePanel.Visible = opened && _tableList.Items.Count == 0;
+        if (_emptyDatabasePanel.Visible) _emptyDatabasePanel.BringToFront();
         bool hasTable = opened && _currentSchema is not null;
         bool systemManagedTable = hasTable && IsAutomaticallyManagedTable(_currentSchema!.Name);
         bool hasEditableTable = hasTable && !systemManagedTable;
