@@ -1,5 +1,6 @@
 using MyDBMS.WinForms.Interop;
 using MyDBMS.WinForms.UI;
+using MyDBMS.WinForms.XMLReader;
 
 namespace MyDBMS.WinForms;
 
@@ -509,6 +510,23 @@ internal sealed class MainForm : Form
             result = dialog.ShowDialog(this);
 
         if (result != DialogResult.OK) return;
+
+        try
+        {
+            using ModbusSession session = ModbusSession.Attach(_database);
+            ModbusConfiguration configuration = session.LoadBundledConfiguration();
+            int sensorCount = configuration.Devices.Sum(device => device.Sensors.Count);
+            Log($"Прочитана Modbus-конфигурация: {configuration.Devices.Count} устройств, {sensorCount} регистров. Таблица '{ModbusReadingsTableManager.TableName}' подготовлена; опрос ещё не запущен.");
+            RefreshTables(ModbusReadingsTableManager.TableName);
+            RefreshDiagnostics();
+            SetStatus("Modbus-конфигурация загружена. Таблица подготовлена к будущему сбору данных.");
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+            return;
+        }
+
         using var placeholder = new ModbusCollectionPlaceholderDialog();
         placeholder.ShowDialog(this);
     }
