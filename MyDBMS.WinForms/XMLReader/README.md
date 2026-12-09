@@ -65,6 +65,7 @@ var config = session.LoadConfiguration("MotorEmulation.xml");
 - `config.Devices` — устройства; `device.Address` — Modbus slave/unit address; `device.Sensors` — регистры датчиков этого устройства.
 - `sensor.RegisterAddress` берётся из `<Register>/<Addr>`, `sensor.BitAddress` — из `<BitAddr>`. Значения сохраняются так, как заданы в XML, без пересчёта смещения.
 - `SaveReading(device, sensor, value, crcIsValid)` сам заполняет адрес регистра, имя датчика, адрес/имя устройства и описание. `true` даёт статус `Success`, `false` — `Warning`. Метод проверяет, что устройство и датчик взяты из загруженной конфигурации.
+- Для датчиков XML с `vType=3`, `DataFormat=4`, `RegsCount=2` при записи меняется порядок 16-битных слов, чтобы получить исходное 32-битное целое; для `StartTime` с `vType=7`, `DataFormat=8`, `RegsCount=4` регистры декодируются в дату/время. Это соответствует порядку слов в текущем XML.
 - Каждое чтение добавляется отдельной строкой. Повторный `LoadConfiguration` не создаёт вторую таблицу; несовместимая существующая схема приводит к ошибке с пояснением.
 - Значения `<Value>` из XML не вставляются: это конфигурационные/примерные значения, а не свежие ответы. Столбец `Value` имеет тип String, чтобы принимать разные типы данных регистров.
 - В таблице ровно семь полей: `RegisterAddress`, `SensorName`, `DeviceAddress`, `DeviceName`, `Value`, `Status`, `DeviceDescription`. Идентификатор записи MyDBMS создаёт отдельно.

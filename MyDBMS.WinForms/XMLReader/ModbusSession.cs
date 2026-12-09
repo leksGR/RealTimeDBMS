@@ -1,4 +1,5 @@
 using MyDBMS.WinForms.Interop;
+using System.Globalization;
 
 namespace MyDBMS.WinForms.XMLReader;
 
@@ -74,11 +75,57 @@ public sealed class ModbusSession : IDisposable
             SensorName: sensor.Name,
             DeviceAddress: device.Address,
             DeviceName: device.Name,
-            Value: value,
+            Value: FormatReadingValue(sensor, value),
             Status: crcIsValid ? ModbusReadingStatus.Success : ModbusReadingStatus.Warning,
             DeviceDescription: device.Description);
 
         return _tableManager.Insert(_database, reading);
+    }
+
+    /// <summary>Convert configured multi-register values to their XML-defined representation.</summary>
+    public string? FormatReadingValue(ModbusSensorConfiguration sensor, string? value)
+    {
+        ArgumentNullException.ThrowIfNull(sensor);
+        if (value is null) return null;
+
+        // The current polling facade flattens two 16-bit words as high-word first.
+        // This XML uses low-word-first for 32-bit integer registers, so swap the
+        // halves back before storing/displaying the actual signed integer.
+        if (sensor.ValueTypeCode == 3 && sensor.DataFormat == 4 && sensor.RegisterCount == 2)
+        {
+            if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int encodedValue))
+                return value;
+
+            uint encodedBits = unchecked((uint)encodedValue);
+            uint correctedBits = (encodedBits << 16) | (encodedBits >> 16);
+            return unchecked((int)correctedBits).ToString(CultureInfo.InvariantCulture);
+        }
+
+        if (sensor.ValueTypeCode != 7 || sensor.DataFormat != 8 || sensor.RegisterCount != 4)
+            return value;
+
+        string[] words = value.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (words.Length != 4) return value;
+
+        ulong bits = 0;
+        for (int i = words.Length - 1; i >= 0; i--)
+        {
+            string word = words[i].StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? words[i][2..] : words[i];
+            if (!ushort.TryParse(word, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out ushort parsed))
+                return value;
+            bits = (bits << 16) | parsed;
+        }
+
+        double oaDate = BitConverter.ToDouble(BitConverter.GetBytes(bits), 0);
+        if (double.IsNaN(oaDate) || double.IsInfinity(oaDate)) return value;
+        try
+        {
+            return DateTime.FromOADate(oaDate).ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture);
+        }
+        catch (ArgumentException)
+        {
+            return value;
+        }
     }
 
     private void EnsureNotDisposed()

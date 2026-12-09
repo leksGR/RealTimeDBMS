@@ -10,7 +10,7 @@
 		<STOPS>0</STOPS>
 		<BITS>8</BITS>
 		<INTERVAL>40</INTERVAL>
-		<COMMPORT>COM1</COMMPORT>
+		<COMMPORT>COM4</COMMPORT>
 		<Device>
 			<Name>TemperatureSensor_1</Name>
 			<Number>1</Number>
@@ -48,8 +48,6 @@
 					<Line>  R: Integer;</Line>
 					<Line>begin</Line>
 					<Line>  DecodeTime(Now, H, M, S, MS);</Line>
-					<Line>
-					</Line>
 					<Line>  if (Now - StartTime) * 86400 &lt; 120 then</Line>
 					<Line>  begin</Line>
 					<Line>    R := MS mod 16;</Line>
@@ -84,7 +82,7 @@
 				<Period>100</Period>
 				<RegFullName>ModbusDeviceHub.TemperatureSensor_1.Temp</RegFullName>
 				<RegsCount>2</RegsCount>
-				<Value>-11</Value>
+				<Value>-5</Value>
 				<DefValue>0</DefValue>
 			</Register>
 			<Register>
@@ -121,13 +119,13 @@
 				<Period>100</Period>
 				<RegFullName>ModbusDeviceHub.TemperatureSensor_1.StartTime</RegFullName>
 				<RegsCount>4</RegsCount>
-				<Value>25.11.2026 19:53:09</Value>
-				<DefValue>0</DefValue>
+				<Value>25.11.2026 20:27:01</Value>
+				<DefValue>0:00:00</DefValue>
 			</Register>
 		</Device>
 		<Device>
 			<Name>OilPressureSensor_1</Name>
-			<Number>1</Number>
+			<Number>2</Number>
 			<Description>датчик давления масла</Description>
 			<NoReply>false</NoReply>
 			<ReplyTimeout>0</ReplyTimeout>
@@ -188,13 +186,13 @@
 				<Period>1000</Period>
 				<RegFullName>ModbusDeviceHub.OilPressureSensor_1.OilPress</RegFullName>
 				<RegsCount>2</RegsCount>
-				<Value>26</Value>
+				<Value>30</Value>
 				<DefValue>0</DefValue>
 			</Register>
 		</Device>
 		<Device>
 			<Name>PowerSensor_1</Name>
-			<Number>1</Number>
+			<Number>3</Number>
 			<Description>элетросчетчик</Description>
 			<NoReply>false</NoReply>
 			<ReplyTimeout>0</ReplyTimeout>
@@ -248,13 +246,13 @@
 				<Period>1000</Period>
 				<RegFullName>ModbusDeviceHub.PowerSensor_1.ActivePower</RegFullName>
 				<RegsCount>2</RegsCount>
-				<Value>541</Value>
+				<Value>780</Value>
 				<DefValue>0</DefValue>
 			</Register>
 		</Device>
 		<Device>
 			<Name>MotorSensor</Name>
-			<Number>1</Number>
+			<Number>4</Number>
 			<Description>датчик оборотов двигателя</Description>
 			<NoReply>false</NoReply>
 			<ReplyTimeout>0</ReplyTimeout>
@@ -289,11 +287,7 @@
 					<Line>  RPM: Integer;</Line>
 					<Line>begin</Line>
 					<Line>  DecodeTime(Now, H, M, S, MS);</Line>
-					<Line>
-					</Line>
 					<Line>  RPM := 1200 + (MS mod 1301);</Line>
-					<Line>
-					</Line>
 					<Line>  self := RPM;</Line>
 					<Line>end;</Line>
 				</Script>
@@ -314,7 +308,7 @@
 				<Period>1000</Period>
 				<RegFullName>ModbusDeviceHub.MotorSensor.MotorRPM</RegFullName>
 				<RegsCount>2</RegsCount>
-				<Value>1241</Value>
+				<Value>1480</Value>
 				<DefValue>0</DefValue>
 			</Register>
 		</Device>

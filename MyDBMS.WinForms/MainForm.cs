@@ -1,4 +1,5 @@
 using MyDBMS.WinForms.Interop;
+using MyDBMS.WinForms.Modbus;
 using MyDBMS.WinForms.UI;
 using MyDBMS.WinForms.XMLReader;
 
@@ -502,33 +503,49 @@ internal sealed class MainForm : Form
         _emptyDatabasePanel.Controls.Add(center);
     }
 
-    private void OpenModbusCollectionSetup()
+    private async void OpenModbusCollectionSetup()
     {
         if (_database is null || _tableList.Items.Count > 0) return;
         DialogResult result;
+        int pollingDelayMilliseconds;
         using (var dialog = new ModbusCollectionSetupDialog())
+        {
             result = dialog.ShowDialog(this);
+            pollingDelayMilliseconds = dialog.PollingDelayMilliseconds;
+        }
 
         if (result != DialogResult.OK) return;
 
         try
         {
-            using ModbusSession session = ModbusSession.Attach(_database);
-            ModbusConfiguration configuration = session.LoadBundledConfiguration();
+            using var facade = new ModbusPollingFacade(_database);
+            ModbusConfiguration configuration = facade.LoadConfiguration();
+            ModbusServerConfiguration server = configuration.Servers.FirstOrDefault()
+                ?? throw new InvalidDataException("В XML не найден сервер Modbus.");
+            if (string.IsNullOrWhiteSpace(server.CommPort))
+                throw new InvalidDataException($"Для сервера '{server.Name}' не задан COM-порт.");
+            if (!server.BaudRate.HasValue)
+                throw new InvalidDataException($"Для сервера '{server.Name}' не задана скорость порта.");
+
             int sensorCount = configuration.Devices.Sum(device => device.Sensors.Count);
-            Log($"Прочитана Modbus-конфигурация: {configuration.Devices.Count} устройств, {sensorCount} регистров. Таблица '{ModbusReadingsTableManager.TableName}' подготовлена; опрос ещё не запущен.");
+            Log($"Прочитана Modbus-конфигурация: {configuration.Devices.Count} устройств, {sensorCount} регистров. Таблица '{ModbusReadingsTableManager.TableName}' подготовлена.");
+            SetStatus("Запуск опроса Modbus.");
+
+            using (var pollingWindow = new ModbusCollectionPlaceholderDialog(
+                facade, _database, server.CommPort, server.BaudRate.Value, pollingDelayMilliseconds))
+            {
+                pollingWindow.ShowDialog(this);
+            }
+
+            await facade.StopAsync();
             RefreshTables(ModbusReadingsTableManager.TableName);
             RefreshDiagnostics();
-            SetStatus("Modbus-конфигурация загружена. Таблица подготовлена к будущему сбору данных.");
+            SetStatus("Опрос Modbus остановлен. Полученные показания сохранены.");
         }
         catch (Exception ex)
         {
             ShowError(ex);
-            return;
         }
-
-        using var placeholder = new ModbusCollectionPlaceholderDialog();
-        placeholder.ShowDialog(this);
     }
 
     private Control BuildStatusBar()
