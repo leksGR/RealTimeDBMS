@@ -2,6 +2,16 @@
 
 namespace MyDBMS.WinForms.Modbus;
 
+internal enum ModbusStatusCode : int
+{
+    Ok = 0,
+    InvalidArg = 1,
+    NotOpen = 2,
+    OpenFailed = 3,
+    IoOrTimeout = 4,
+    Internal = 5
+}
+
 internal static class ModbusClient
 {
     private const string LibraryName = "ModbusDll.dll";
